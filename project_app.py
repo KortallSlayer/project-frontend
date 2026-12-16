@@ -4,9 +4,9 @@ import pandas as pd
 import mysql.connector
 from mysql.connector import Error
 
-st.set_page_config(page_title="Battle_Tracker Project App", page_icon="⚔️", layout="wide")
+st.set_page_config(page_title="BattleTracker Project App", page_icon="⚔️", layout="wide")
 
-st.title("⚔️ Battle_Tracker")
+st.title("⚔️ BattleTracker")
 st.write("Add a terrain record to the database and search armies by faction.")
 
 # Put your MySQL settings in .streamlit/secrets.toml, or use environment variables.
@@ -16,11 +16,11 @@ st.write("Add a terrain record to the database and search armies by faction.")
 # port = 3306
 # user = "root"
 # password = "your_mysql_password"
-# database = "Battle_Tracker"
+# database = "BattleTracker"
 
 
 def connect_db():
-    """Connect to the Battle_Tracker MySQL database."""
+    """Connect to the BattleTracker MySQL database."""
     try:
         if "mysql" in st.secrets:
             settings = dict(st.secrets["mysql"])
@@ -30,7 +30,7 @@ def connect_db():
                 "port": int(os.getenv("MYSQL_PORT", "3306")),
                 "user": os.getenv("MYSQL_USER", "root"),
                 "password": os.getenv("MYSQL_PASSWORD", ""),
-                "database": os.getenv("MYSQL_DATABASE", "Battle_Tracker"),
+                "database": os.getenv("MYSQL_DATABASE", "BattleTracker"),
             }
         return mysql.connector.connect(**settings)
     except Exception as error:
@@ -219,7 +219,7 @@ ORDER BY p.Player_name;
     )
 
 st.sidebar.header("Database connection")
-st.sidebar.write("Schema: `Battle_Tracker`")
+st.sidebar.write("Schema: `BattleTracker`")
 st.sidebar.caption(
     "Make sure MySQL is running and your connection settings are correct."
 )
