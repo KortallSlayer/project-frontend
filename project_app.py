@@ -1,225 +1,150 @@
-import os
 import streamlit as st
-import pandas as pd
 import mysql.connector
-from mysql.connector import Error
 
-st.set_page_config(page_title="BattleTracker Project App", page_icon="⚔️", layout="wide")
+st.set_page_config(page_title="BattleTracker Front End", layout="centered")
+st.title("⚔️ BattleTracker Front End")
+st.caption("Search army data, add terrain, and see the changed list.")
 
-st.title("⚔️ BattleTracker")
-st.write("Add a terrain record to the database and search armies by faction.")
-
-# Put your MySQL settings in .streamlit/secrets.toml, or use environment variables.
-# secrets.toml example:
-# [mysql]
-# host = "localhost"
-# port = 3306
-# user = "root"
-# password = "your_mysql_password"
-# database = "BattleTracker"
+with st.sidebar:
+    st.header("Connection")
+    host = st.text_input("Host", "127.0.0.1")
+    port = st.number_input("Port", 1, 65535, 3306)
+    user = st.text_input("MySQL username", "root")
+    password = st.text_input("MySQL password", type="password")
+    st.caption("Use the password from your MySQL installation.")
 
 
-def connect_db():
-    """Connect to the BattleTracker MySQL database."""
-    try:
-        if "mysql" in st.secrets:
-            settings = dict(st.secrets["mysql"])
-        else:
-            settings = {
-                "host": os.getenv("MYSQL_HOST", "localhost"),
-                "port": int(os.getenv("MYSQL_PORT", "3306")),
-                "user": os.getenv("MYSQL_USER", "root"),
-                "password": os.getenv("MYSQL_PASSWORD", ""),
-                "database": os.getenv("MYSQL_DATABASE", "BattleTracker"),
-            }
-        return mysql.connector.connect(**settings)
-    except Exception as error:
-        st.error(f"Could not connect to MySQL: {error}")
-        return None
-
-
-def get_terrain():
-    """Return all terrain rows so the app can display the table."""
-    connection = connect_db()
-    if connection is None:
-        return pd.DataFrame()
-
-    cursor = None
-    try:
-        cursor = connection.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT Terrain_ID, Terrain_Name, Terrain_Description
-            FROM terrain
-            ORDER BY Terrain_ID
-        """)
-        return pd.DataFrame(cursor.fetchall())
-    except Error as error:
-        st.error(f"Could not load terrain: {error}")
-        return pd.DataFrame()
-    finally:
-        if cursor:
-            cursor.close()
-        connection.close()
-
-
-def add_terrain(name, description):
-    """Insert one terrain row. Terrain_ID is not AUTO_INCREMENT in this schema."""
-    connection = connect_db()
-    if connection is None:
-        return False
-
-    cursor = None
-    try:
-        cursor = connection.cursor()
-        # Get the next ID because Terrain_ID is not AUTO_INCREMENT.
-        cursor.execute("SELECT COALESCE(MAX(Terrain_ID), 0) + 1 FROM terrain")
-        new_id = cursor.fetchone()[0]
-
-        cursor.execute(
-            """
-            INSERT INTO terrain (Terrain_ID, Terrain_Name, Terrain_Description)
-            VALUES (%s, %s, %s)
-            """,
-            (new_id, name, description),
-        )
-        connection.commit()
-        st.session_state["last_inserted_terrain"] = new_id
-        return True
-    except Error as error:
-        connection.rollback()
-        st.error(f"Insert failed: {error}")
-        return False
-    finally:
-        if cursor:
-            cursor.close()
-        connection.close()
-
-
-def search_armies_by_faction(faction_text):
-    """Run the faction/army/player join query using a parameterized WHERE filter."""
-    connection = connect_db()
-    if connection is None:
-        return pd.DataFrame()
-
-    cursor = None
-    try:
-        cursor = connection.cursor(dictionary=True)
-        sql = """
-            SELECT
-                a.Army_ID,
-                p.Player_name,
-                f.Faction_Name
-            FROM armies AS a
-            INNER JOIN Players AS p
-                ON a.Player_ID = p.Player_ID
-            INNER JOIN factions AS f
-                ON a.Faction_ID = f.Faction_ID
-            WHERE f.Faction_Name LIKE %s
-            ORDER BY p.Player_name
-        """
-        # The text entered in Streamlit fills the WHERE condition.
-        cursor.execute(sql, (f"%{faction_text}%",))
-        return pd.DataFrame(cursor.fetchall())
-    except Error as error:
-        st.error(f"Search failed: {error}")
-        return pd.DataFrame()
-    finally:
-        if cursor:
-            cursor.close()
-        connection.close()
-
-
-# ------------------------ Part 1: INSERT with button ------------------------
-
-st.header("1. Add a terrain record")
-st.write(
-    "Enter a terrain name and description, then click the button. "
-    "The app inserts one row into the `terrain` table and displays the table below."
-)
-
-with st.form("insert_terrain_form"):
-    terrain_name = st.text_input("Terrain name", placeholder="Example: Frozen Wasteland")
-    terrain_description = st.text_area(
-        "Terrain description",
-        placeholder="Describe the battlefield terrain...",
+def connect():
+    return mysql.connector.connect(
+        host=host, port=int(port), user=user, password=password,
+        database="BattleTracker"
     )
-    insert_clicked = st.form_submit_button("Insert terrain")
 
-if insert_clicked:
-    if not terrain_name.strip():
-        st.warning("Please enter a terrain name.")
-    elif not terrain_description.strip():
-        st.warning("Please enter a terrain description.")
-    else:
-        if add_terrain(terrain_name.strip(), terrain_description.strip()):
-            st.success(
-                f"Terrain record inserted successfully! New Terrain_ID: "
-                f"{st.session_state['last_inserted_terrain']}"
-            )
-            st.rerun()
 
-st.subheader("Terrain table contents")
-terrain_table = get_terrain()
-if terrain_table.empty:
-    st.info("No terrain records were found, or the table could not be loaded.")
-else:
-    st.dataframe(terrain_table, use_container_width=True, hide_index=True)
+def select_rows(sql, parameters=()):
+    connection = connect()
+    cursor = connection.cursor(dictionary=True)
+    cursor.execute(sql, parameters)
+    rows = cursor.fetchall()
+    cursor.close()
+    connection.close()
+    return rows
 
-# ------------------------ Part 2: Query with WHERE input ------------------------
+
+def change_data(sql, parameters=()):
+    connection = connect()
+    cursor = connection.cursor()
+    cursor.execute(sql, parameters)
+    connection.commit()
+    cursor.close()
+    connection.close()
+
+
+if st.sidebar.button("Test connection"):
+    try:
+        connection = connect()
+        connection.close()
+        st.sidebar.success("Connected to the BattleTracker database.")
+    except mysql.connector.Error as error:
+        st.sidebar.error(f"Could not connect: {error}")
+
+
+st.subheader("1. Find armies by faction")
+st.write("Search for armies belonging to a faction.")
+faction_name = st.text_input("Faction name contains")
+
+if st.button("Show armies"):
+    try:
+        rows = select_rows(
+            """
+            SELECT
+                a.Army_ID AS army,
+                p.Player_name AS player,
+                f.Faction_Name AS faction
+            FROM armies AS a
+            JOIN Players AS p ON p.Player_ID = a.Player_ID
+            JOIN factions AS f ON f.Faction_ID = a.Faction_ID
+            WHERE f.Faction_Name LIKE %s
+            ORDER BY p.Player_name, a.Army_ID;
+            """,
+            (f"%{faction_name.strip()}%",),
+        )
+        if rows:
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+        else:
+            st.info("No matching armies were found.")
+    except mysql.connector.Error as error:
+        st.error(f"Could not load armies: {error}")
+
 
 st.divider()
-st.header("2. Run a query with a WHERE condition")
-st.write(
-    "This query lists armies, their players, and their factions. "
-    "Type all or part of a faction name; the text is used in the SQL WHERE clause."
-)
+st.subheader("2. Add terrain")
+st.write("Add a new terrain type to the BattleTracker database.")
 
-with st.form("faction_search_form"):
-    faction_search = st.text_input(
-        "Faction name to search for",
-        placeholder="Example: Alien Hives",
-    )
-    search_clicked = st.form_submit_button("Run faction query")
+with st.form("new_terrain"):
+    terrain_name = st.text_input("New terrain name")
+    terrain_description = st.text_area("Terrain description")
+    add_terrain = st.form_submit_button("Add terrain")
 
-if search_clicked:
-    if not faction_search.strip():
-        st.warning("Enter a faction name before running the query.")
+if add_terrain:
+    clean_name = terrain_name.strip()
+    clean_description = terrain_description.strip()
+
+    if not clean_name:
+        st.warning("Type a terrain name before selecting Add terrain.")
+    elif not clean_description:
+        st.warning("Enter a description for the terrain.")
     else:
-        st.session_state["faction_query_results"] = search_armies_by_faction(
-            faction_search.strip()
+        try:
+            exists = select_rows(
+                """
+                SELECT 1 FROM terrain
+                WHERE LOWER(Terrain_Name) = LOWER(%s)
+                LIMIT 1;
+                """,
+                (clean_name,),
+            )
+            if exists:
+                st.info("That terrain is already in the database.")
+            else:
+                # Terrain_ID is not AUTO_INCREMENT in the supplied schema.
+                connection = connect()
+                cursor = connection.cursor()
+                cursor.execute(
+                    "SELECT COALESCE(MAX(Terrain_ID), 0) + 1 FROM terrain;"
+                )
+                new_terrain_id = cursor.fetchone()[0]
+                cursor.execute(
+                    """
+                    INSERT INTO terrain
+                        (Terrain_ID, Terrain_Name, Terrain_Description)
+                    VALUES (%s, %s, %s);
+                    """,
+                    (new_terrain_id, clean_name, clean_description),
+                )
+                connection.commit()
+                cursor.close()
+                connection.close()
+                st.success(f"Added terrain: {clean_name}")
+        except mysql.connector.Error as error:
+            st.error(f"Could not add the terrain: {error}")
+
+
+if st.button("Show terrain"):
+    try:
+        rows = select_rows(
+            """
+            SELECT Terrain_ID, Terrain_Name, Terrain_Description
+            FROM terrain
+            ORDER BY Terrain_Name;
+            """
         )
-        st.session_state["faction_query_text"] = faction_search.strip()
+        if rows:
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+        else:
+            st.info("There are no terrain records in the database.")
+    except mysql.connector.Error as error:
+        st.error(f"Could not load terrain: {error}")
 
-if "faction_query_results" in st.session_state:
-    st.subheader(
-        f"Query results for: {st.session_state.get('faction_query_text', '')}"
-    )
-    results = st.session_state["faction_query_results"]
-    if results.empty:
-        st.info("No armies matched that faction name.")
-    else:
-        st.dataframe(results, use_container_width=True, hide_index=True)
 
-    st.caption("SQL used:")
-    st.code(
-        """
-SELECT
-    a.Army_ID,
-    p.Player_name,
-    f.Faction_Name
-FROM armies AS a
-INNER JOIN Players AS p
-    ON a.Player_ID = p.Player_ID
-INNER JOIN factions AS f
-    ON a.Faction_ID = f.Faction_ID
-WHERE f.Faction_Name LIKE '%your text%'
-ORDER BY p.Player_name;
-        """.strip(),
-        language="sql",
-    )
-
-st.sidebar.header("Database connection")
-st.sidebar.write("Schema: `BattleTracker`")
-st.sidebar.caption(
-    "Make sure MySQL is running and your connection settings are correct."
-)
+st.caption("BattleTracker — focus on the database action and its result.")
